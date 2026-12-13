@@ -1,45 +1,66 @@
 #include "search.h"
+#include <stdlib.h>
 
-/* TODO 1: KMP-ийн DFA хүснэгтийг байгуул.
- *
- * Хүснэгт нь нэг хэмжээст массив: dfa[c*m+j]. Эхлээд 0 төлөвийн
- * шилжилтүүдийг тогтооно. Дараагийн төлөвүүдэд өмнөх мэдээллийг ашиглана.
- * Бүтэн match-ийн дараах restart төлөвийг мөн буцаах шаардлагатай.
- * Зорилт: O(256*m) хугацаа. Санах ойг дуудагч олгосон байна.
- */
+/* DFA хүснэгт байгуулах: dfa[c*m+j] = j төлөвт c ирэхэд очих төлөв */
 void kmp_build_dfa(const unsigned char *pattern, size_t m, size_t *dfa,
                    size_t *restart)
 {
-    (void)pattern;
-    for (size_t c = 0; c < KMP_ALPHABET; ++c)
-        for (size_t j = 0; j < m; ++j)
-            dfa[c * m + j] = 0;
-    *restart = 0;
-    /* TODO: дээрх эхлүүлэлтийг гүйцээ. */
+    size_t c, j;
+    size_t x = 0;
+
+    /* 0-р төлөв: эхний тэмдэгт таарвал 1 рүү, үгүй бол 0-дээ үлдэнэ */
+    for (c = 0; c < KMP_ALPHABET; c++)
+        dfa[c * m] = 0;
+    dfa[pattern[0] * m] = 1;
+
+    for (j = 1; j < m; j++) {
+        /* таараагүй үед x төлөвтэй адилхан шилжинэ */
+        for (c = 0; c < KMP_ALPHABET; c++)
+            dfa[c * m + j] = dfa[c * m + x];
+
+        /* таарсан үед дараагийн төлөв рүү */
+        dfa[pattern[j] * m + j] = j + 1;
+
+        x = dfa[pattern[j] * m + x];
+    }
+
+    *restart = x;
 }
 
-/* TODO 2: DFA ашиглан бүх олдцыг хай.
- *
- * - search.h дахь оролт болон буцаах утгын гэрээг мөрдөнө.
- * - DFA-ийн хэмжээг тооцохдоо size_t overflow-ийг шалгана.
- * - Текстийг зүүнээс баруун тийш нэг удаа уншина.
- * - Бүтэн match бүрт emit(start, context) дуудна; дараа нь restart
- *   төлөвөөс үргэлжлүүлж, давхцсан match-ийг алгасахгүй.
- * - Бүх буцах зам дээр өөрийн олгосон санах ойг чөлөөлнө.
- *
- * Бэлтгэл + хайлт: O(256*m+n), emit-ийн өөрийн ажлыг оруулаагүй.
- * Нэмэлт санах ой: O(256*m).
- * main() аль хэдийн -i сонголтын нормчлолыг хийсэн байна.
- */
 int search_all(const unsigned char *text, size_t n,
                const unsigned char *pattern, size_t m,
                match_fn emit, void *context)
 {
-    (void)text;
-    (void)n;
-    (void)pattern;
-    (void)m;
-    (void)emit;
-    (void)context;
-    return SEARCH_NOT_IMPLEMENTED;
+    if (m == 0 || pattern == NULL || emit == NULL || (n > 0 && text == NULL))
+        return SEARCH_BAD_ARGUMENT;
+
+    if (m > n)
+        return SEARCH_OK;
+
+    /* үржвэр халих эсэхийг шалгана */
+    if (m > SIZE_MAX / (KMP_ALPHABET * sizeof(size_t)))
+        return SEARCH_NO_MEMORY;
+
+    size_t *dfa = malloc(KMP_ALPHABET * m * sizeof(size_t));
+    if (dfa == NULL)
+        return SEARCH_NO_MEMORY;
+
+    size_t restart;
+    kmp_build_dfa(pattern, m, dfa, &restart);
+
+    size_t state = 0;
+    for (size_t i = 0; i < n; i++) {
+        state = dfa[text[i] * m + state];
+
+        if (state == m) {
+            if (emit(i + 1 - m, context) != 0) {
+                free(dfa);
+                return SEARCH_OUTPUT_ERROR;
+            }
+            state = restart;
+        }
+    }
+
+    free(dfa);
+    return SEARCH_OK;
 }
